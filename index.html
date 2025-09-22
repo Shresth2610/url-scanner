@@ -1,0 +1,94 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>URL & Leak Scanner — Demo</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;max-width:980px;margin:24px auto;padding:12px}
+    header{display:flex;gap:12px;align-items:center}
+    input,button,textarea{padding:8px 10px;font-size:14px}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{border:1px solid #ddd;padding:8px;text-align:left}
+    .masked{font-family:monospace;background:#f7f7f7;padding:2px 6px;border-radius:4px}
+    .note{color:#555;margin-top:8px}
+    .success{color:green}
+    .error{color:darkred}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>URL & Leak Scanner — Demo</h1>
+  </header>
+
+  <p><strong>Authorization required:</strong> Only scan sites you own or have written permission to test. This demo masks suspected secrets and will not reveal full values.</p>
+
+  <div>
+    <input id="target" type="text" placeholder="Enter target page URL (include http/https)" style="width:60%" />
+    <input id="confirm" type="text" placeholder="Type the domain (e.g., example.com) to confirm" style="width:30%" />
+  </div>
+  <div style="margin-top:8px;">
+    <textarea id="consent" rows="3" style="width:100%" placeholder="Type consent text: I confirm I own the target or have written permission to test it."></textarea>
+  </div>
+  <div style="margin-top:8px;">
+    <button id="scanBtn">Scan</button>
+  </div>
+
+  <p class="note">Limitations: this demo enforces robots.txt, rate-limits requests, and blocks a small blacklist. Use only for authorized testing.</p>
+
+  <div id="results"></div>
+
+<script>
+async function postScan(targetUrl, confirmDomain, consentText) {
+  const res = await fetch('/scan', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ targetUrl, confirmDomain, consentText })
+  });
+  return res.json();
+}
+
+document.getElementById('scanBtn').addEventListener('click', async ()=>{
+  const target = document.getElementById('target').value.trim();
+  const confirm = document.getElementById('confirm').value.trim();
+  const consent = document.getElementById('consent').value.trim();
+  const resultsDiv = document.getElementById('results');
+  resultsDiv.innerHTML = '';
+
+  if (!target || !confirm || !consent) {
+    resultsDiv.innerHTML = '<p class="error">Please provide target URL, type the target domain to confirm and enter consent text.</p>';
+    return;
+  }
+  resultsDiv.innerHTML = '<p>Scanning — please wait...</p>';
+  try {
+    const json = await postScan(target, confirm, consent);
+    if (!json.ok) {
+      resultsDiv.innerHTML = '<p class="error">Error: ' + (json.error || json.details || 'Unknown') + '</p>';
+      return;
+    }
+    const extracted = json.extracted || { urls: [], secrets: [] };
+    let html = '<h3 class="success">Extracted URLs (' + extracted.urls.length + ')</h3>';
+    if (extracted.urls.length === 0) html += '<p>None found.</p>'; else {
+      html += '<table><thead><tr><th>Type</th><th>Resolved URL</th></tr></thead><tbody>';
+      extracted.urls.forEach(u => {
+        html += '<tr><td>' + (u.type||'') + '</td><td><a href="' + u.resolved + '" target="_blank" rel="noopener noreferrer">' + u.resolved + '</a></td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    html += '<h3>Suspected secrets (masked)</h3>';
+    if (!extracted.secrets || extracted.secrets.length === 0) html += '<p>None flagged.</p>'; else {
+      html += '<table><thead><tr><th>Heuristic</th><th>Masked snippet</th><th>Fingerprint</th></tr></thead><tbody>';
+      extracted.secrets.forEach(s => {
+        html += '<tr><td>' + s.label + '</td><td class="masked">' + s.masked + '</td><td>' + s.fingerprint + '</td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    resultsDiv.innerHTML = html;
+  } catch (err) {
+    resultsDiv.innerHTML = '<p class="error">Request failed: ' + (err.message || err) + '</p>';
+  }
+});
+</script>
+</body>
+</html>
